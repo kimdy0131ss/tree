@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>생물 분류 트리</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', 'Noto Sans KR', sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    overflow: hidden;
+    height: 100vh;
+  }
+
+  #header {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 56px;
+    background: linear-gradient(135deg, #1e293b, #334155);
+    border-bottom: 1px solid #475569;
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    z-index: 100;
+    gap: 16px;
+  }
+  #header h1 {
+    font-size: 18px;
+    font-weight: 600;
+    color: #f1f5f9;
+  }
+  #header .controls {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .btn {
+    background: #334155;
+    border: 1px solid #475569;
+    color: #e2e8f0;
+    padding: 6px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .btn:hover { background: #475569; border-color: #64748b; }
+  .btn:active { background: #64748b; }
+  .btn.primary { background: #3b82f6; border-color: #60a5fa; }
+  .btn.primary:hover { background: #2563eb; }
+  #zoom-level {
+    font-size: 12px;
+    color: #94a3b8;
+    min-width: 48px;
+    text-align: center;
+  }
+
+  #tree-container {
+    position: fixed;
+    top: 56px; left: 0; right: 0; bottom: 0;
+  }
+
+  svg { width: 100%; height: 100%; }
+
+  .node rect {
+    rx: 6;
+    ry: 6;
+    cursor: pointer;
+    transition: filter 0.2s;
+  }
+  .node rect:hover { filter: brightness(1.15); }
+
+  .node text {
+    font-size: 11px;
+    fill: #f1f5f9;
+    pointer-events: none;
+  }
+
+  .link {
+    fill: none;
+    stroke: #334155;
+    stroke-width: 1.5;
+  }
+
+  .toggle-circle {
+    cursor: pointer;
+    transition: fill 0.15s;
+  }
+  .toggle-circle:hover { fill: #60a5fa !important; }
+
+  .badge {
+    font-size: 9px;
+    font-weight: 700;
+    fill: #94a3b8;
+    pointer-events: none;
+  }
+
+  #tooltip {
+    position: fixed;
+    background: #1e293b;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 200;
+    max-width: 260px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  #tooltip .tt-label { color: #94a3b8; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+  #tooltip .tt-value { color: #f1f5f9; margin-top: 2px; }
+  #tooltip .tt-sci { color: #60a5fa; font-style: italic; margin-top: 4px; font-size: 11px; }
+
+  #legend {
+    position: fixed;
+    bottom: 16px; left: 16px;
+    background: #1e293b;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    padding: 12px 16px;
+    z-index: 100;
+    font-size: 11px;
+  }
+  #legend .item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  #legend .item:last-child { margin-bottom: 0; }
+  #legend .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  #legend .lbl { color: #94a3b8; }
+
+  #help-hint {
+    position: fixed;
+    bottom: 16px; right: 16px;
+    background: #1e293b;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    padding: 10px 14px;
+    z-index: 100;
+    font-size: 11px;
+    color: #64748b;
+    line-height: 1.6;
+  }
+  #help-hint kbd {
+    background: #334155;
+    border: 1px solid #475569;
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-size: 10px;
+    color: #94a3b8;
+  }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>Tree of Life / 생물 분류 체계</h1>
+  <div class="controls">
+    <button class="btn" onclick="expandAll()">전체 펼치기</button>
+    <button class="btn" onclick="collapseAll()">전체 접기</button>
+    <div style="width:1px;height:24px;background:#475569;margin:0 4px"></div>
+    <button class="btn" onclick="zoomBy(-0.2)">−</button>
+    <span id="zoom-level">100%</span>
+    <button class="btn" onclick="zoomBy(0.2)">+</button>
+    <button class="btn" onclick="resetView()">초기화</button>
+  </div>
+</div>
+
+<div id="tree-container"></div>
+
+<div id="tooltip"></div>
+
+<div id="legend">
+  <div class="item"><div class="swatch" style="background:#ef4444"></div><span class="lbl">생물 (Root)</span></div>
+  <div class="item"><div class="swatch" style="background:#6366f1"></div><span class="lbl">역 (Domain)</span></div>
+  <div class="item"><div class="swatch" style="background:#8b5cf6"></div><span class="lbl">계 (Kingdom)</span></div>
+  <div class="item"><div class="swatch" style="background:#f59e0b"></div><span class="lbl">문 (Phylum)</span></div>
+  <div class="item"><div class="swatch" style="background:#14b8a6"></div><span class="lbl">강 (Class)</span></div>
+  <div class="item"><div class="swatch" style="background:#06b6d4"></div><span class="lbl">목·과·속</span></div>
+  <div class="item"><div class="swatch" style="background:#22c55e"></div><span class="lbl">종 (Species)</span></div>
+</div>
+
+<div id="help-hint">
+  <kbd>클릭</kbd> 노드 접기/펼치기 &nbsp;
+  <kbd>스크롤</kbd> 확대/축소 &nbsp;
+  <kbd>드래그</kbd> 이동
+</div>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>
+const treeData = {
+  name: "생물", rank: "root",
+  children: [
+    { name: "세균역", rank: "domain", children: [
+      { name: "진정세균계", rank: "kingdom", children: [
+        { name: "프로테오박테리아문", rank: "phylum", children: [
+          { name: "알파프로테오박테리아강", rank: "class", children: [
+            { name: "리조비움목", rank: "order", children: [
+              { name: "리조비움과", rank: "family", children: [
+                { name: "리조비움속", rank: "genus", children: [
+                  { name: "뿌리혹박테리아", sci: "Rhizobium leguminosarum", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "감마프로테오박테리아강", rank: "class", children: [
+            { name: "엔테로박터목", rank: "order", children: [
+              { name: "장내세균과", rank: "family", children: [
+                { name: "에스케리키아속", rank: "genus", children: [
+                  { name: "대장균", sci: "Escherichia coli", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]},
+        { name: "두벽균문 · Firmicutes", rank: "phylum", children: [
+          { name: "바실루스강", rank: "class", children: [
+            { name: "바실루스목", rank: "order", children: [
+              { name: "바실루스과", rank: "family", children: [
+                { name: "바실루스속", rank: "genus", children: [
+                  { name: "탄저균", sci: "Bacillus anthracis", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "락토바실러스강", rank: "class", children: [
+            { name: "락토바실러스목", rank: "order", children: [
+              { name: "락토바실러스과", rank: "family", children: [
+                { name: "락토바실러스속", rank: "genus", children: [
+                  { name: "아시도필루스균", sci: "Lactobacillus acidophilus", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]},
+    { name: "고세균역", rank: "domain", children: [
+      { name: "고세균계", rank: "kingdom", children: [
+        { name: "광고세균문", rank: "phylum", children: [
+          { name: "메탄오바클루스강", rank: "class", children: [
+            { name: "메탄오바클루스목", rank: "order", children: [
+              { name: "메탄오바클루스과", rank: "family", children: [
+                { name: "메탄오브레비바클러속", rank: "genus", children: [
+                  { name: "메탄브레비바클러 스미시", sci: "Methanobrevibacter smithii", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "할로박테리아강", rank: "class", children: [
+            { name: "할로박테리아목", rank: "order", children: [
+              { name: "할로박테리아과", rank: "family", children: [
+                { name: "할로박테리움속", rank: "genus", children: [
+                  { name: "할로박테리움 살리나룸", sci: "Halobacterium salinarum", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]},
+        { name: "천고세균문", rank: "phylum", children: [
+          { name: "테르모프로테우스강", rank: "class", children: [
+            { name: "설포로부스목", rank: "order", children: [
+              { name: "설포로부스과", rank: "family", children: [
+                { name: "설포로부스속", rank: "genus", children: [
+                  { name: "설포로부스 아시도칼다리우스", sci: "Sulfolobus acidocaldarius", rank: "species" }
+                ]}
+              ]}
+            ]},
+            { name: "데스훌푸로코쿠스목", rank: "order", children: [
+              { name: "데스훌푸로코쿠스과", rank: "family", children: [
+                { name: "피로디크티움속", rank: "genus", children: [
+                  { name: "피로디크티움 옥클투스", sci: "Pyrodictium occultum", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]},
+    { name: "진핵생물역", rank: "domain", children: [
+      { name: "원생생물계", rank: "kingdom", children: [
+        { name: "섬모충문", rank: "phylum", children: [
+          { name: "과모강", rank: "class", children: [
+            { name: "우산섬모충목", rank: "order", children: [
+              { name: "짚신벌레과", rank: "family", children: [
+                { name: "짚신벌레속", rank: "genus", children: [
+                  { name: "짚신벌레", sci: "Paramecium caudatum", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "독성강", rank: "class", children: [
+            { name: "힙토스토마목", rank: "order", children: [
+              { name: "디디니움과", rank: "family", children: [
+                { name: "디디니움속", rank: "genus", children: [
+                  { name: "디디니움 나수툼", sci: "Didinium nasutum", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]},
+        { name: "녹조식물문", rank: "phylum", children: [
+          { name: "녹조강", rank: "class", children: [
+            { name: "볼복스목", rank: "order", children: [
+              { name: "볼복스과", rank: "family", children: [
+                { name: "볼복스속", rank: "genus", children: [
+                  { name: "볼복스 글로바토르", sci: "Volvox globator", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "갈파래강", rank: "class", children: [
+            { name: "갈파래목", rank: "order", children: [
+              { name: "갈파래과", rank: "family", children: [
+                { name: "갈파래속", rank: "genus", children: [
+                  { name: "구멍갈파래", sci: "Ulva pertusa", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]}
+      ]},
+      { name: "식물계", rank: "kingdom", children: [
+        { name: "피자식물문 · 속씨식물", rank: "phylum", children: [
+          { name: "쌍자엽식물강", rank: "class", children: [
+            { name: "장미목", rank: "order", children: [
+              { name: "장미과", rank: "family", children: [
+                { name: "장미속", rank: "genus", children: [
+                  { name: "인도장미", sci: "Rosa indica", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "단자엽식물강", rank: "class", children: [
+            { name: "벼목", rank: "order", children: [
+              { name: "벼과", rank: "family", children: [
+                { name: "오리자속", rank: "genus", children: [
+                  { name: "벼", sci: "Oryza sativa", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]},
+        { name: "나자식물문 · 겉씨식물", rank: "phylum", children: [
+          { name: "구과식물강 · 침엽수", rank: "class", children: [
+            { name: "소나무목", rank: "order", children: [
+              { name: "소나무과", rank: "family", children: [
+                { name: "소나무속", rank: "genus", children: [
+                  { name: "소나무", sci: "Pinus densiflora", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "은행나무강", rank: "class", children: [
+            { name: "은행나무목", rank: "order", children: [
+              { name: "은행나무과", rank: "family", children: [
+                { name: "은행나무속", rank: "genus", children: [
+                  { name: "은행나무", sci: "Ginkgo biloba", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]}
+      ]},
+      { name: "균계", rank: "kingdom", children: [
+        { name: "자낭균문", rank: "phylum", children: [
+          { name: "사카로미케스강", rank: "class", children: [
+            { name: "사카로미케스목", rank: "order", children: [
+              { name: "사카로미케스과", rank: "family", children: [
+                { name: "사카로미케스속", rank: "genus", children: [
+                  { name: "맥주효모균", sci: "Saccharomyces cerevisiae", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "유로티움강", rank: "class", children: [
+            { name: "유로티움목", rank: "order", children: [
+              { name: "아스페르길루스과", rank: "family", children: [
+                { name: "푸른곰팡이속", rank: "genus", children: [
+                  { name: "푸른곰팡이", sci: "Penicillium notatum", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]},
+        { name: "담자균문", rank: "phylum", children: [
+          { name: "주름버섯강", rank: "class", children: [
+            { name: "주름버섯목", rank: "order", children: [
+              { name: "광대버섯과", rank: "family", children: [
+                { name: "광대버섯속", rank: "genus", children: [
+                  { name: "광대버섯", sci: "Amanita muscaria", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "녹균강", rank: "class", children: [
+            { name: "녹균목", rank: "order", children: [
+              { name: "녹균과", rank: "family", children: [
+                { name: "녹균속", rank: "genus", children: [
+                  { name: "밀붉은녹균", sci: "Puccinia graminis", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]}
+      ]},
+      { name: "동물계", rank: "kingdom", children: [
+        { name: "척삭동물문", rank: "phylum", children: [
+          { name: "포유강", rank: "class", children: [
+            { name: "영장목", rank: "order", children: [
+              { name: "사람과", rank: "family", children: [
+                { name: "사람속", rank: "genus", children: [
+                  { name: "사람", sci: "Homo sapiens", rank: "species" }
+                ]}
+              ]}
+            ]},
+            { name: "식육목", rank: "order", children: [
+              { name: "고양이과", rank: "family", children: [
+                { name: "표범속", rank: "genus", children: [
+                  { name: "호랑이", sci: "Panthera tigris", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "조강", rank: "class", children: [
+            { name: "참새목", rank: "order", children: [
+              { name: "참새과", rank: "family", children: [
+                { name: "참새속", rank: "genus", children: [
+                  { name: "참새", sci: "Passer montanus", rank: "species" }
+                ]}
+              ]}
+            ]},
+            { name: "수리목", rank: "order", children: [
+              { name: "수리과", rank: "family", children: [
+                { name: "검독수리속", rank: "genus", children: [
+                  { name: "검독수리", sci: "Aquila chrysaetos", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]},
+        { name: "절지동물문", rank: "phylum", children: [
+          { name: "곤충강", rank: "class", children: [
+            { name: "나비목", rank: "order", children: [
+              { name: "호랑나비과", rank: "family", children: [
+                { name: "호랑나비속", rank: "genus", children: [
+                  { name: "호랑나비", sci: "Papilio xuthus", rank: "species" }
+                ]}
+              ]}
+            ]},
+            { name: "벌목", rank: "order", children: [
+              { name: "꿀벌과", rank: "family", children: [
+                { name: "꿀벌속", rank: "genus", children: [
+                  { name: "양봉꿀벌", sci: "Apis mellifera", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]},
+          { name: "갑각강", rank: "class", children: [
+            { name: "십각목", rank: "order", children: [
+              { name: "꽃게과", rank: "family", children: [
+                { name: "꽃게속", rank: "genus", children: [
+                  { name: "꽃게", sci: "Portunus trituberculatus", rank: "species" }
+                ]}
+              ]},
+              { name: "가시새우과", rank: "family", children: [
+                { name: "랍스터속", rank: "genus", children: [
+                  { name: "바닷가재", sci: "Homarus americanus", rank: "species" }
+                ]}
+              ]}
+            ]}
+          ]}
+        ]}
+      ]}
+    ]}
+  ]
+};
+
+const rankColors = {
+  root:    { fill: "#ef4444", bg: "#450a0a" },
+  domain:  { fill: "#6366f1", bg: "#1e1b4b" },
+  kingdom: { fill: "#8b5cf6", bg: "#2e1065" },
+  phylum:  { fill: "#f59e0b", bg: "#451a03" },
+  class:   { fill: "#14b8a6", bg: "#042f2e" },
+  order:   { fill: "#06b6d4", bg: "#083344" },
+  family:  { fill: "#06b6d4", bg: "#083344" },
+  genus:   { fill: "#06b6d4", bg: "#083344" },
+  species: { fill: "#22c55e", bg: "#052e16" }
+};
+
+const rankLabels = {
+  root: "생물", domain: "역", kingdom: "계",
+  phylum: "문", class: "강", order: "목",
+  family: "과", genus: "속", species: "종"
+};
+
+const container = document.getElementById("tree-container");
+const width = container.clientWidth;
+const height = container.clientHeight;
+const margin = { top: 40, right: 200, bottom: 40, left: 120 };
+
+const svg = d3.select("#tree-container").append("svg")
+  .attr("width", width)
+  .attr("height", height);
+
+const g = svg.append("g");
+
+const zoom = d3.zoom()
+  .scaleExtent([0.1, 4])
+  .on("zoom", (event) => {
+    g.attr("transform", event.transform);
+    document.getElementById("zoom-level").textContent = Math.round(event.transform.k * 100) + "%";
+  });
+
+svg.call(zoom);
+
+let i = 0;
+const duration = 400;
+
+const root = d3.hierarchy(treeData);
+root.x0 = height / 2;
+root.y0 = 0;
+
+root.children.forEach(child => {
+  if (child.children) {
+    child.children.forEach(c => {
+      if (c.children && c._children === undefined) {
+        c.children.forEach(cc => { collapse(cc); });
+      }
+    });
+  }
+});
+
+function collapse(d) {
+  if (d.children) {
+    d._children = d.children;
+    d._children.forEach(collapse);
+    d.children = null;
+  }
+}
+
+function expand(d) {
+  if (d._children) {
+    d.children = d._children;
+    d._children = null;
+  }
+  if (d.children) d.children.forEach(expand);
+}
+
+const treemap = d3.tree().nodeSize([22, 0]);
+
+update(root);
+
+function update(source) {
+  const treeData = treemap(root);
+  const nodes = treeData.descendants();
+  const links = treeData.descendants().slice(1);
+
+  nodes.forEach(d => { d.y = d.depth * 200; });
+
+  const tooltip = document.getElementById("tooltip");
+
+  const node = g.selectAll("g.node")
+    .data(nodes, d => d.id || (d.id = ++i));
+
+  const nodeEnter = node.enter().append("g")
+    .attr("class", "node")
+    .attr("transform", d => `translate(${source.y0},${source.x0})`)
+    .on("click", (event, d) => {
+      if (d.children) { d._children = d.children; d.children = null; }
+      else if (d._children) { d.children = d._children; d._children = null; }
+      update(d);
+    })
+    .on("mouseenter", (event, d) => {
+      const color = rankColors[d.data.rank] || rankColors.root;
+      let html = `<div class="tt-label">${rankLabels[d.data.rank]}</div>`;
+      html += `<div class="tt-value">${d.data.name}</div>`;
+      if (d.data.sci) html += `<div class="tt-sci">${d.data.sci}</div>`;
+      const kids = d.children ? d.children.length : (d._children ? d._children.length : 0);
+      html += `<div class="tt-label" style="margin-top:6px">하위 분류: ${kids}개</div>`;
+      tooltip.innerHTML = html;
+      tooltip.style.opacity = 1;
+      tooltip.style.left = (event.pageX + 12) + "px";
+      tooltip.style.top = (event.pageY - 10) + "px";
+    })
+    .on("mousemove", (event) => {
+      tooltip.style.left = (event.pageX + 12) + "px";
+      tooltip.style.top = (event.pageY - 10) + "px";
+    })
+    .on("mouseleave", () => { tooltip.style.opacity = 0; });
+
+  nodeEnter.append("rect")
+    .attr("width", 0)
+    .attr("height", 0)
+    .attr("x", 0)
+    .attr("y", -11)
+    .attr("stroke-width", d => d.data.rank === "root" ? 2.5 : 1.5);
+
+  nodeEnter.append("text")
+    .attr("dy", "0.35em")
+    .attr("x", 10)
+    .attr("text-anchor", "start")
+    .text(d => {
+      let t = d.data.name;
+      return t.length > 20 ? t.substring(0, 18) + "…" : t;
+    });
+
+  nodeEnter.append("text")
+    .attr("class", "badge")
+    .attr("dy", "0.35em")
+    .attr("x", -8)
+    .attr("text-anchor", "end")
+    .text(d => d.data.sci ? "" : rankLabels[d.data.rank]);
+
+  nodeEnter.append("circle")
+    .attr("class", "toggle-circle")
+    .attr("cx", -4)
+    .attr("cy", 0)
+    .attr("r", 0);
+
+  const nodeUpdate = nodeEnter.merge(node);
+
+  nodeUpdate.transition().duration(duration)
+    .attr("transform", d => `translate(${d.y},${d.x})`);
+
+  nodeUpdate.select("rect")
+    .transition().duration(duration)
+    .attr("width", (d) => {
+      const label = d.data.name.length > 20 ? 18 : d.data.name.length;
+      const w = Math.max(label * 10 + 40, 60);
+      return d.data.sci ? Math.max(w, d.data.sci.length * 7 + 50) : w;
+    })
+    .attr("height", d => d.data.sci ? 32 : 22)
+    .attr("y", d => d.data.sci ? -16 : -11)
+    .attr("fill", d => rankColors[d.data.rank]?.bg || "#1e293b")
+    .attr("stroke", d => rankColors[d.data.rank]?.fill || "#64748b");
+
+  nodeUpdate.select(".toggle-circle")
+    .attr("r", d => (d.children || d._children) ? 6 : 0)
+    .attr("fill", d => {
+      if (d._children) return rankColors[d.data.rank]?.fill || "#64748b";
+      return "#334155";
+    })
+    .attr("stroke", d => rankColors[d.data.rank]?.fill || "#64748b")
+    .attr("stroke-width", 1.5);
+
+  const nodeExit = node.exit().transition().duration(duration)
+    .attr("transform", d => `translate(${source.y},${source.x})`)
+    .remove();
+
+  nodeExit.select("rect").attr("width", 0).attr("height", 0);
+  nodeExit.select(".toggle-circle").attr("r", 0);
+
+  const link = g.selectAll("path.link")
+    .data(links, d => d.id);
+
+  const linkEnter = link.enter().insert("path", "g")
+    .attr("class", "link")
+    .attr("d", d => {
+      const o = { x: source.x0, y: source.y0 };
+      return diagonal(o, o);
+    });
+
+  const linkUpdate = linkEnter.merge(link);
+
+  linkUpdate.transition().duration(duration)
+    .attr("d", d => diagonal(d.parent, d))
+    .attr("stroke", d => {
+      const color = rankColors[d.data.rank]?.fill;
+      return color ? color + "55" : "#334155";
+    });
+
+  link.exit().transition().duration(duration)
+    .attr("d", d => {
+      const o = { x: source.x, y: source.y };
+      return diagonal(o, o);
+    })
+    .remove();
+
+  nodes.forEach(d => {
+    d.x0 = d.x;
+    d.y0 = d.y;
+  });
+}
+
+function diagonal(s, d) {
+  return `M ${s.y} ${s.x}
+          C ${(s.y + d.y) / 2} ${s.x},
+            ${(s.y + d.y) / 2} ${d.x},
+            ${d.y} ${d.x}`;
+}
+
+function zoomBy(delta) {
+  svg.transition().duration(300).call(zoom.scaleBy, 1 + delta);
+}
+
+function resetView() {
+  svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity.translate(120, height / 2 - 20).scale(0.85));
+}
+
+function expandAll() {
+  root.descendants().forEach(d => {
+    if (d._children) { d.children = d._children; d._children = null; }
+  });
+  update(root);
+  resetView();
+}
+
+function collapseAll() {
+  root.children.forEach(child => {
+    if (child.children) {
+      child.children.forEach(c => {
+        if (c.children) { c._children = c.children; c.children = null; }
+      });
+    }
+  });
+  update(root);
+  resetView();
+}
+
+resetView();
+</script>
+</body>
+</html>
